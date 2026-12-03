@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import cv2 # Handles webcam, drawing and displaying images
+import numpy as np
 import mediapipe as mp # Handles AI hand detection
 
 '''
@@ -69,10 +70,29 @@ def recognize_gesture(
     if len(landmarks) != 21:
         return "Hand"
 
-    extended = [
-        landmarks[tip].y < landmarks[pip].y
-        for tip, pip in zip(FINGER_TIPS, FINGER_PIPS)
-    ]
+    extended = []
+
+    for mcp, pip, tip in zip((5, 9, 13, 17), FINGER_PIPS, FINGER_TIPS):
+        a = np.array([
+            landmarks[mcp].x - landmarks[pip].x,
+            landmarks[mcp].y - landmarks[pip].y,
+        ])
+        b = np.array([
+            landmarks[tip].x - landmarks[pip].x,
+            landmarks[tip].y - landmarks[pip].y,
+        ])
+
+        magnitude = np.linalg.norm(a) * np.linalg.norm(b)
+
+        if magnitude < 1e-8:
+            extended.append(False)
+            continue
+
+        cosine = np.clip(np.dot(a, b) / magnitude, -1.0, 1.0)
+        angle = np.degrees(np.arccos(cosine))
+
+        extended.append(angle > 150)
+
     thumb_extended = (
         landmarks[THUMB_TIP].x < landmarks[THUMB_IP].x
         if handedness == "Right"
@@ -108,7 +128,7 @@ def point_for_frame(
 
 # Draws results of point_for_frame onto image
 def draw_hand(
-    frame: cv2.typing.MatLike,
+    frame: np.ndarray,
     landmarks: Sequence[mp.tasks.components.containers.NormalizedLandmark],
     label: str,
 ) -> tuple[int, int]:
@@ -124,6 +144,31 @@ def draw_hand(
 
     # Tracks tip of index finger
     pointer = points[INDEX_FINGER_TIP]
+
+    # Draw a 2D pointing direction arrow
+    if label.endswith(": Point"):
+        pip = np.array(points[6], dtype=float)
+        tip = np.array(pointer, dtype=float)
+
+        direction = tip - pip
+        length = np.linalg.norm(direction)
+
+        if length > 1e-6:
+            direction = direction / length
+
+            endpoint = tuple(
+                np.rint(tip + 150 * direction).astype(int)
+            )
+
+            cv2.arrowedLine(
+                frame,
+                pointer,
+                endpoint,
+                (0, 255, 255),
+                3,
+                tipLength=0.2,
+            )
+        
     # Draws cross red cross @ tip of index finger
     cv2.drawMarker(
         frame,
@@ -145,6 +190,30 @@ def draw_hand(
     )
     return pointer
 
+
+def pointing_direction_3d(world_landmarks):
+    # 3D position of the index finger PIP joint
+    pip = np.array([
+        world_landmarks[6].x,
+        world_landmarks[6].y,
+        world_landmarks[6].z,
+    ])
+
+    # 3D position of the index fingertip
+    tip = np.array([
+        world_landmarks[8].x,
+        world_landmarks[8].y,
+        world_landmarks[8].z,
+    ])
+
+    direction = tip - pip
+    magnitude = np.linalg.norm(direction)
+
+    if magnitude < 1e-8:
+        return None
+
+    return direction / magnitude
+
 # Main engine of program
 def run_camera(camera_index: int, model_path: Path) -> None:
     if not model_path.is_file():
@@ -153,7 +222,20 @@ def run_camera(camera_index: int, model_path: Path) -> None:
             "Download hand_landmarker.task using the instructions in README.md."
         )
 
-    capture = cv2.VideoCapture(camera_index)
+    # GStreamer pipeline for the Jetson IMX519 camera
+    pipeline = (
+        f"nvarguscamerasrc sensor-id={camera_index} ! "
+        "video/x-raw(memory:NVMM),width=1920,height=1080,"
+        "format=NV12,framerate=60/1 ! "
+        "nvvidconv ! "
+        "video/x-raw,format=BGRx ! "
+        "videoconvert ! "
+        "video/x-raw,format=BGR ! "
+        "appsink drop=true max-buffers=1 sync=false"
+    )
+
+    # Open the IMX519 using GStreamer
+    capture = cv2.VideoCapture(pipeline, cv2.CAP_GSTREAMER)
     if not capture.isOpened():
         capture.release()
         raise RuntimeError(
@@ -204,6 +286,23 @@ def run_camera(camera_index: int, model_path: Path) -> None:
 
                         # Everything is drawn here
                         draw_hand(frame, landmarks, f"{handedness}: {gesture}")
+                        if gesture == "Point" and hand_index < len(result.hand_world_landmarks):
+                            direction = pointing_direction_3d(
+                                result.hand_world_landmarks[hand_index]
+                            )
+
+                            if direction is not None:
+                                dx, dy, dz = direction
+
+                                cv2.putText(
+                                    frame,
+                                    f"3D: ({dx:+.2f}, {dy:+.2f}, {dz:+.2f}) norm={np.linalg.norm(direction):.3f}",
+                                    (20, 80 + 35 * hand_index),
+                                    cv2.FONT_HERSHEY_SIMPLEX,
+                                    0.7,
+                                    (0, 255, 255),
+                                    2,
+                                )
                 else:
                     cv2.putText(
                         frame,

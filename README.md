@@ -1,36 +1,35 @@
 # Embedded Gesture AI
 
-Live webcam prototype that draws hand landmarks, labels a few static hand poses,
-and marks the index fingertip with its pixel coordinates in the video.
+A computer vision project using the NVIDIA Jetson Orin Nano and Arducam IMX519 camera to recognize hand gestures and estimate 3D pointing direction.
 
-## Run
+## Current Features
 
-1. Install the project dependencies:
+- Real-time hand tracking with MediaPipe and OpenCV
+- Gesture recognition using finger joint angles
+- 2D and 3D pointing-direction estimation
+- IMX519 camera calibration and lens-distortion correction
+- Experimental camera-relative hand pose and pointing-ray visualization
 
-   ```bash
-   uv sync
-   ```
+## Camera Calibration
 
-2. Download the MediaPipe hand landmark model into `models/`:
+The IMX519 was calibrated at 1920 × 1080 using 26 checkerboard images, achieving a reprojection RMS of **0.8739 pixels**. Calibration parameters are saved in `calibration/imx519_calibration.npz`.
 
-   ```bash
-   mkdir -p models
-   curl -L \
-     https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task \
-     -o models/hand_landmarker.task
-   ```
+## Running the Project
 
-3. Start the webcam demo:
+The Jetson setup uses Python 3.10, GStreamer-enabled OpenCV, and MediaPipe. The project's dependency configuration still needs updating for a clean installation.
 
-   ```bash
-   uv run embedded-gesture-ai
-   ```
+Run gesture recognition:
 
-Press **Q** in the video window to quit. Use `--camera 1` to try a different
-camera, or `--model path/to/hand_landmarker.task` to select another model file.
+` .venv/bin/python src/embedded_gesture_ai/camera_test.py `
 
-The initial pose labels are **Point**, **Peace**, **Open palm**, **Fist**, and
-**Thumbs up**. These are simple geometric classifications for upright, static
-poses, not full sign-language recognition or translation. The pointer shows
-where the index fingertip appears in the camera image; it does not estimate
-the direction of a 3D point or control the computer cursor.
+Run experimental 3D hand tracking:
+
+` .venv/bin/python calibration/hand_pose_test.py `
+
+The MediaPipe `hand_landmarker.task` model must be downloaded separately into `models/`.
+
+## Future Development
+
+Improve 3D position accuracy, estimate pointing targets using ray-plane intersections, and integrate the system with robotic applications.
+
+*This project is under active development.*
