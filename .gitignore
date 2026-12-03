@@ -2,3 +2,15 @@
 __pycache__/
 .env
 .DS_Store
+
+# Local testing and calibration artifacts
+*.bak
+calibration/checkerboard.png
+calibration/images/
+calibration/detected/
+calibration/excluded/
+calibration/previous_images/
+calibration/validation/
+calibration/*.npz
+!calibration/imx519_calibration.npz
+models/*.task
